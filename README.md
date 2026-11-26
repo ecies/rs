@@ -8,25 +8,21 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/ecies/rs/ci.yml)](https://github.com/ecies/rs/actions)
 [![Codecov](https://img.shields.io/codecov/c/github/ecies/rs.svg)](https://codecov.io/gh/ecies/rs)
 
-Elliptic Curve Integrated Encryption Scheme for secp256k1/curve25519 in Rust, based on pure-Rust secp256k1/curve25519 implementation.
+Elliptic Curve Integrated Encryption Scheme for secp256k1 and curve25519 (X25519 and Ed25519) in Rust, on pure-Rust curve implementations.
 
-ECIES functionalities are built upon AES-256-GCM/XChaCha20-Poly1305 and HKDF-SHA256.
+ECIES functionalities are built upon AES-256-GCM or XChaCha20-Poly1305, and HKDF-SHA256.
 
-This is the Rust version of [eciesjs](https://github.com/ecies/js).
+This is the Rust version of [eciesjs](https://github.com/ecies/js). It is `no_std` and builds for WASM, see [WASM compatibility](#wasm-compatibility).
 
-This library can be compiled to the WASM target at your option, see [WASM compatibility](#wasm-compatibility).
+Upgrading from 0.2? See [Upgrading from 0.2](#upgrading-from-02).
 
 ## Quick start
 
-`no_std` is enabled by default. On targets with the standard library, enable the `std` feature:
-
 ```toml
-ecies = {version = "0.2", features = ["std"]} # MSRV is 1.87
+ecies = {version = "0.3", features = ["std"]} # MSRV is 1.87
 ```
 
-Without `std`, ecies needs a [`critical-section`](https://crates.io/crates/critical-section) implementation, which embedded targets usually get from their HAL or runtime crate. wasm32 builds don't need one. On other targets with an operating system, a binary without `std` fails to link with `_critical_section_1_0_acquire` undefined, unless another dependency enables `once_cell`'s `std` feature or provides a `critical-section` implementation, such as `critical-section/std`.
-
-The feature snippets further down leave `std` out for brevity, so add it on targets with the standard library.
+`no_std` is the default. On targets with the standard library, enable `std` for k256's precomputed tables, which speed up secp256k1. Without `std`, binaries link without the `critical-section` implementation that 0.2 needed, see [no_std and embedded targets](#no_std-and-embedded-targets).
 
 ```rust
 use ecies::secp256k1::generate_keypair;
@@ -42,6 +38,37 @@ assert_eq!(
     decrypt(sk, &encrypt(pk, msg).unwrap()).unwrap().as_slice()
 );
 ```
+
+`encrypt` and `decrypt` use secp256k1, AES-256-GCM and no AAD: [`Config::DEFAULT`](#config). Other choices go through `encrypt_with_config` and `decrypt_with_config`.
+
+## Config
+
+Every choice that changes the payload is a field of `Config`, which you pass on each call. The payload doesn't record it, so both sides need the same `Config`.
+
+| Field | Choices | Default |
+| --- | --- | --- |
+| `elliptic_curve` | `EllipticCurve::Secp256k1`, `X25519` or `Ed25519`, as the [features](#cargo-features) compile them | `Secp256k1` |
+| `is_ephemeral_key_compressed` | secp256k1 only: send the ephemeral key as 33 bytes instead of 65 | `false` |
+| `is_hkdf_key_compressed` | secp256k1 only: derive the key from compressed points instead of uncompressed ones | `false` |
+| `symmetric_algorithm` | `SymmetricAlgorithm::Aes256Gcm` or `XChaCha20` (XChaCha20-Poly1305) | `Aes256Gcm` |
+| `symmetric_nonce_length` | AES-256-GCM only: `NonceLength::Sixteen` or `Twelve` bytes. XChaCha20 always uses 24 | `Sixteen` |
+
+```rust
+use ecies::{Config, EllipticCurve, SymmetricAlgorithm, decrypt_with_config, encrypt_with_config};
+
+const CONFIG: Config = Config {
+    symmetric_algorithm: SymmetricAlgorithm::XChaCha20,
+    ..Config::new(EllipticCurve::X25519)
+};
+
+let (sk, pk) = ecies::x25519::generate_keypair();
+let encrypted = encrypt_with_config(pk.as_bytes(), b"msg", b"", &CONFIG).unwrap();
+assert_eq!(b"msg", decrypt_with_config(sk.as_bytes(), &encrypted, b"", &CONFIG).unwrap().as_slice());
+```
+
+`Config::new` sets the curve and leaves the other fields at their defaults, in any build. `Config::DEFAULT` and `Default` are `Config::new(EllipticCurve::Secp256k1)`, so they exist only with the `secp256k1` feature.
+
+`==` compares every field, including the ones a curve or cipher ignores, so two configs that read each other's payloads can still compare unequal.
 
 ### Additional authenticated data (AAD)
 
@@ -64,119 +91,92 @@ assert_eq!(
 assert!(decrypt_with_config(sk, &encrypted, b"API_TOKEN", &Config::DEFAULT).is_err());
 ```
 
-## Planned for 0.3
+With empty AAD and `Config::DEFAULT`, `encrypt_with_config` and `decrypt_with_config` work the same as `encrypt` and `decrypt`.
 
-0.3 moves every payload format choice into `Config`, tracked in [#178](https://github.com/ecies/rs/issues/178):
+### Elliptic curves
 
-- The global config (`ECIES_CONFIG`, `update_config`, `reset_config`) is removed. `encrypt_with_config` and `decrypt_with_config` already take the 0.3 arguments, so switch to them now. They ignore the global config, so if another crate in your build calls `update_config`, set the same flags in your own `Config`.
-- `Config` gains fields for the curve, the cipher and the AES nonce length. The `x25519`, `ed25519`, `xchacha20`, `aes-short-nonce` and `aes-12bytes-nonce` features then fail the build with a message naming the replacement, and X25519 and Ed25519 move behind one `curve25519` feature. The backend aliases `openssl` and `pure` are removed: use `aes-openssl`, or nothing for pure Rust.
-- `secp256k1`, still on by default, controls whether secp256k1 is built. With `default-features = false`, name `secp256k1` or `curve25519`; a build with neither fails with a message.
-- Pure Rust becomes the default AES backend. Enable `aes-openssl` to keep OpenSSL.
+secp256k1 is the default. Its keys and functions are in `ecies::secp256k1`. `ecies::{PublicKey, SecretKey}` and the `ecies::utils` functions are the same items.
 
-Each 0.2 setup either produces the same bytes on 0.3 or fails to build, as long as its settings come from its own code and Cargo features. If another crate in your build calls `update_config` or enables `xchacha20`, `aes-short-nonce` or `aes-12bytes-nonce`, your bytes follow it today, and stop following it once you and that crate are on different ecies versions.
+With the `curve25519` feature, `ecies::x25519` and `ecies::ed25519` hold the keys and functions for X25519 and Ed25519. Of the two, X25519 is the recommended choice. Ed25519 encrypts to Ed25519 public keys, which are usually made for signatures, so choose it only if you know what you are doing.
 
-## Elliptic curve configuration
+On every curve the secret key clears its bytes when dropped, and so does the symmetric key that `encapsulate` and `decapsulate` return, as `Zeroizing<[u8; 32]>`.
 
-### Optional x25519/ed25519 support
+Each curve reads keys in its own encoding, which the `EllipticCurve` docs list. X25519 takes any 32 bytes as a public key, except the low-order ones, so an Ed25519 key, or a secret key passed by mistake, makes a payload that nobody can decrypt.
 
-You can choose to use x25519 (key exchange function on curve25519) or ed25519 (signature algorithm on curve25519) instead of secp256k1:
+On secp256k1, `is_ephemeral_key_compressed: true` makes the payload `33 Bytes + AES` instead of `65 Bytes + AES`, and `is_hkdf_key_compressed: true` derives the key from `ephemeral public key (compressed) + shared public key (compressed)` instead of the uncompressed points. `encapsulate` and `decapsulate` take that flag as their `compressed` argument. X25519 and Ed25519 ignore both flags and that argument.
 
-```toml
-ecies = {version = "0.2", features = ["x25519"]} # recommended
-ecies = {version = "0.2", features = ["ed25519"]} # or if you know what you are doing
-```
+### Symmetric ciphers
 
-### Secp256k1-specific configuration
+AES-256-GCM is the default, with a 16-byte nonce, or a 12-byte one with `NonceLength::Twelve`. XChaCha20-Poly1305 uses a 24-byte nonce, see [why](#why-xchacha20-poly1305-instead-of-aes-256-gcm).
 
-`Config` has two flags that change the payload on secp256k1. x25519 and ed25519 ignore them.
+AES-256-GCM runs on the [pure Rust implementation](https://github.com/RustCrypto/AEADs) by default. The `aes-openssl` feature runs it on OpenSSL instead, which is faster on large messages (see [Benchmark](#benchmark)) and makes the same payloads.
 
-On `is_ephemeral_key_compressed: true`, the payload would be like: `33 Bytes + AES` instead of `65 Bytes + AES`.
+## Cargo features
 
-On `is_hkdf_key_compressed: true`, the hkdf key would be derived from `ephemeral public key (compressed) + shared public key (compressed)` instead of `ephemeral public key (uncompressed) + shared public key (uncompressed)`.
+A feature only compiles code in. It never changes a default or the bytes on the wire, so features that another crate in your build enables can't change your payloads.
 
-Pass the config to `encrypt_with_config` and `decrypt_with_config`, with empty AAD if you don't need any:
+| Feature | What it compiles | Default |
+| --- | --- | --- |
+| `secp256k1` | secp256k1: `EllipticCurve::Secp256k1`, the `secp256k1` module, the top-level `PublicKey` and `SecretKey`, the `utils` functions, `Config::DEFAULT`, `Default`, `encrypt` and `decrypt` | Yes |
+| `curve25519` | X25519 and Ed25519: their `EllipticCurve` variants and the `x25519` and `ed25519` modules | No |
+| `aes-openssl` | AES-256-GCM on OpenSSL instead of pure Rust | No |
+| `std` | k256's `std` and its precomputed tables | No |
+| `aes-rust`, `zeroize` | Nothing. Removed in 0.4 | No |
+| `x25519`, `ed25519`, `xchacha20`, `aes-short-nonce`, `aes-12bytes-nonce` | Fail the build with a message naming the `Config` that replaced them. Removed in 0.4 | No |
 
-```rust
-use ecies::secp256k1::generate_keypair;
-use ecies::{Config, decrypt_with_config, encrypt_with_config};
+With `default-features = false`, enable `secp256k1` or `curve25519`: a build with neither fails with a message. Use explicit feature lists rather than `--all-features`, which turns on the features that fail the build.
 
-const CONFIG: Config = Config {
-    is_ephemeral_key_compressed: true,
-    ..Config::DEFAULT
-};
+## Upgrading from 0.2
 
-let (sk, pk) = generate_keypair();
-let (sk, pk) = (&sk.serialize(), &pk.serialize());
+The 0.2 features that chose the format fail the build with a message naming their replacement, and the other 0.2 setups make the same bytes on 0.3, once every call uses the replacement (see below the table). The exception is a setup whose format another crate in the build chose: see the third row.
 
-let encrypted = encrypt_with_config(pk, b"msg", b"", &CONFIG).unwrap();
-assert_eq!(b"msg", decrypt_with_config(sk, &encrypted, b"", &CONFIG).unwrap().as_slice());
-```
+| 0.2 | 0.3 | Payloads |
+| --- | --- | --- |
+| Default features, no `update_config` | Nothing to change. Add `features = ["aes-openssl"]` to keep OpenSSL's speed | Same |
+| `update_config(Config { … })` | `const CONFIG: Config = Config { …, ..Config::DEFAULT }` and `encrypt_with_config(pk, msg, b"", &CONFIG)` | Same |
+| Another crate in the build calls `update_config`, or enables `x25519`, `ed25519`, `xchacha20`, `aes-short-nonce` or `aes-12bytes-nonce` | Set the same values in your own `Config`, on the calls they reached: `encrypt` and `decrypt` for `update_config`, every call for a feature. That crate's 0.2 settings don't reach your 0.3 calls | Change unless you do |
+| `features = ["x25519"]` | `default-features = false, features = ["curve25519"]`, `Config::new(EllipticCurve::X25519)`, and keys from `ecies::x25519` | Same |
+| `features = ["ed25519"]` | `default-features = false, features = ["curve25519"]`, `Config::new(EllipticCurve::Ed25519)`, and keys from `ecies::ed25519` | Same |
+| `default-features = false, features = ["secp256k1", "xchacha20"]` | Default features, and `symmetric_algorithm: SymmetricAlgorithm::XChaCha20` | Same |
+| `features = ["aes-short-nonce"]` or `["aes-12bytes-nonce"]` | `symmetric_nonce_length: NonceLength::Twelve` | Same |
+| `default-features = false, features = ["secp256k1", "aes-rust"]` | Default features | Same |
+| `features = ["openssl"]`, or `default-features = false, features = ["pure"]` | `aes-openssl`, or default features for pure Rust. Cargo only says the old names don't exist | Same |
+| `default-features = false` with no curve feature | Add `features = ["secp256k1"]`. Until then the build fails with a message | Same |
+| A target with the standard library, without `std` | Add `features = ["std"]` to keep k256's precomputed tables, which 0.2 built in every setup | Same |
+| no_std with a `critical-section` implementation | Nothing to change. ecies no longer needs one, but without `std` it skips k256's precomputed tables, so secp256k1 encryption is slower (see [Benchmark](#benchmark)) | Same |
+| no_std on a target getrandom doesn't support, with getrandom 0.2's `custom` feature | getrandom 0.4's custom backend, see [no_std and embedded targets](#no_std-and-embedded-targets) | Same |
 
-Filling the other fields from `Config::DEFAULT` keeps this code compiling on 0.3, which adds fields. If you set both flags, Clippy's `needless_update` lint warns about `..Config::DEFAULT` until then.
+`encrypt`, `decrypt` and `Config::DEFAULT` still compile on 0.3 with the `secp256k1` feature, and always mean secp256k1 with AES-256-GCM and a 16-byte nonce. For `x25519` or `ed25519`, build without `secp256k1`, as the rows above say: the compiler then flags each of them, and each top-level key and `utils` function. If you use secp256k1 too, enable it again once none is left. If another crate keeps it on, `cargo tree -e features -i ecies` shows which. For `update_config`, `xchacha20`, `aes-short-nonce` or `aes-12bytes-nonce`, the compiler flags only that call or feature. Either way, replace every `encrypt` and `decrypt` call with `encrypt_with_config` and `decrypt_with_config` and your `Config`: one left as it was fails at run time on your 0.2 payloads, with `InvalidPublicKey` or `InvalidMessage`, and 0.2 can't decrypt what it makes. A 0.2 feature also chose the format of the `encrypt_with_config` and `decrypt_with_config` calls you made on 0.2.16, so for a feature, set its field in each `Config` those calls pass, `Config::DEFAULT` and `Config::default()` included. `update_config` didn't reach those calls, so after `update_config`, leave the `Config` they pass as it is. `Config::DEFAULT.ephemeral_key_size()` is 65, where 0.2 with `x25519` or `ed25519` gave 32.
 
-For compatibility, make sure different applications share the same configuration.
+The rest are API changes that the compiler points out:
 
-`encrypt` and `decrypt` still read the global config set by `update_config`, but it's deprecated: any crate in the process can change it for every other caller.
+| 0.2 | 0.3 |
+| --- | --- |
+| `ecies::{PublicKey, SecretKey}` and `ecies::utils` with `x25519` or `ed25519` | `ecies::x25519` or `ecies::ed25519`. The top-level ones are secp256k1's |
+| Ed25519 keys as `[u8; 32]` | ecies's own `ed25519::SecretKey` and `PublicKey`: `From<[u8; 32]>`, `as_bytes()`, `to_bytes()` and `AsRef<[u8]>`, and `sk.public_key()` for the public key. The secret key's `Debug` hides the bytes |
+| X25519 keys as x25519-dalek's `StaticSecret` and `PublicKey` | ecies's own `x25519::SecretKey` and `PublicKey`: `From<[u8; 32]>`, `as_bytes()`, `to_bytes()`, `AsRef<[u8]>` and `PublicKey::from(&sk)`. `diffie_hellman`, `new`, `random_from_rng` and the public key's `Zeroize` are gone: `x25519::encapsulate` derives the key ECIES uses, `x25519::generate_keypair()` makes keys, and the secret key keeps `Zeroize` and clears its bytes on drop |
+| `encapsulate` and `decapsulate` returning `[u8; 32]` | `Zeroizing<[u8; 32]>`, which clears its bytes on drop: `*key` for the array, `key.as_slice()` for `&[u8]` |
+| `SecretKey::random()` | `SecretKey::generate()`. `generate_from_rng` takes a rand_core 0.10 RNG |
+| `ecies::symmetric::{sym_encrypt, sym_decrypt}` | No replacement: `encrypt_with_config` and `decrypt_with_config` for ECIES, or the `aes-gcm` or `chacha20poly1305` crate for a key of your own |
+| `consts::NONCE_LENGTH`, `NONCE_TAG_LENGTH` and `config::get_ephemeral_key_size()` | `config.nonce_length()`, `config.nonce_length() + consts::AEAD_TAG_LENGTH` and `config.ephemeral_key_size()` |
+| `consts::PUBLIC_KEY_SIZE` with `x25519` or `ed25519` | `consts::CURVE25519_PUBLIC_KEY_SIZE` |
+| `consts::EMPTY_BYTES` | `&[]` |
+| The global config: `ECIES_CONFIG`, `update_config`, `reset_config` and the getters | A `Config` on each call |
+| Each curve's error enum | `ecies::Error`, which is `#[non_exhaustive]` |
 
-## Symmetric cipher configuration
+`use ecies::*` brings in the curve modules: `secp256k1`, and `x25519` and `ed25519` with `curve25519`. If your crate also depends on a crate with one of those names, such as `secp256k1` or `ed25519`, a `use` of that crate, such as `use secp256k1::…`, then fails as ambiguous (E0659), and a path such as `secp256k1::PublicKey` in your code means ecies's module. Import the ecies items you need by name instead.
 
-### Optional pure Rust AES backend
+## no_std and embedded targets
 
-You can choose to use OpenSSL implementation or [pure Rust implementation](https://github.com/RustCrypto/AEADs) of AES-256-GCM:
+ecies needs only `alloc`. CI builds it for `thumbv7em-none-eabihf`, which has no OpenSSL and no `std`.
 
-```toml
-ecies = {version = "0.2", default-features = false, features = ["secp256k1", "aes-rust"]}
-```
+Without `std`, k256 skips its precomputed tables, which 0.2 built through k256's `critical-section` feature, so secp256k1 encryption is slower than on 0.2 (see [Benchmark](#benchmark)). Decryption doesn't use the tables.
 
-With `default-features = false`, name the curve feature too, such as `secp256k1` above. The `secp256k1` feature has no effect in 0.2. From 0.3 it controls whether secp256k1 is built, so builds that leave it out won't include secp256k1.
-
-Due to some [performance problem](https://github.com/RustCrypto/AEADs/issues/243), OpenSSL is the default backend.
-
-Pure Rust implementation is sometimes useful, such as building on WASM:
-
-```bash
-cargo build --no-default-features --features secp256k1,aes-rust --target=wasm32-unknown-unknown
-```
-
-#### Build on x86 CPUs
-
-For ecies 0.2.1 and earlier: if you select the pure Rust backend on modern x86 CPUs, consider building with
-
-```bash
-RUSTFLAGS="-Ctarget-cpu=sandybridge -Ctarget-feature=+aes,+sse2,+sse4.1,+ssse3"
-```
-
-It can speed up AES encryption/decryption. Since ecies 0.2.2, this is no longer necessary, because [`aes-gcm` detects CPU features automatically](https://github.com/RustCrypto/AEADs/issues/243#issuecomment-738821935).
-
-#### Build on ARM CPUs
-
-For ecies 0.2.3 to 0.2.11, on ARM CPUs (like Apple), consider building with
-
-```bash
-RUSTFLAGS="--cfg aes_armv8"
-```
-
-Since ecies 0.2.12, ARMv8 AES instructions are used automatically.
-
-### Optional pure Rust XChaCha20-Poly1305 backend
-
-You can also enable a pure Rust [XChaCha20-Poly1305](https://github.com/RustCrypto/AEADs/tree/master/chacha20poly1305) backend.
-
-```toml
-ecies = {version = "0.2", default-features = false, features = ["secp256k1", "xchacha20"]}
-```
-
-For ecies 0.2.11 and earlier, enable SIMD on ARM CPUs with
-
-```bash
-RUSTFLAGS="--cfg chacha20_force_neon"
-```
-
-Since ecies 0.2.12, NEON is used automatically.
+On a target that getrandom doesn't know, such as bare metal, your firmware provides the randomness: build with `RUSTFLAGS='--cfg getrandom_backend="custom"'`, or set it in `.cargo/config.toml`, and define the function that getrandom's [custom backend](https://docs.rs/getrandom/0.4/#custom-backend) documents. Encryption and key generation panic if getrandom fails, as on 0.2. Decryption uses no randomness.
 
 ## WASM compatibility
 
-It's also possible to build to the `wasm32-unknown-unknown` target (or `wasm32-wasip2`) with the pure Rust backend. Check out [this repo](https://github.com/ecies/rs-wasm) for more details.
+ecies builds for `wasm32-unknown-unknown`, where it takes randomness from JavaScript, and for `wasm32-wasip2`. Enable `std` there too, to keep k256's precomputed tables, which 0.2 always built. A `wasm32-unknown-unknown` build without JavaScript provides the randomness through getrandom's custom backend, as [on bare metal](#no_std-and-embedded-targets). Check out [this repo](https://github.com/ecies/rs-wasm) for more details.
 
 ## Security
 
@@ -192,7 +192,7 @@ XChaCha20-Poly1305 is a competitive alternative to AES-256-GCM because it's fast
 
 ### Cross-language compatibility
 
-All functionalities are mutually checked among [different languages](https://github.com/ecies): Python, Rust, JavaScript and Golang.
+CI checks payloads in both directions against [eciesjs](https://github.com/ecies/js) 0.5, on every curve and cipher, and against ecies 0.2.16, on ten of its feature setups, which cover each curve, cipher and nonce length.
 
 ### Security audit
 
@@ -205,77 +205,23 @@ Following dependencies are audited:
 
 ## Benchmark
 
-On Mac mini M4 Pro (24 GB) on Oct 30, 2026, secp256k1 only.
+On a Mac mini M5 Pro (64 GB) on Dec 10, 2026, with Rust 1.100.1, secp256k1 and `std`. Each figure is the estimate criterion prints between its confidence bounds, from 10 samples.
 
-Rust version: 1.87.0 (17067e9ac 2025-05-09)
-
-### AES backend (OpenSSL)
-
-```bash
-$ cargo bench --no-default-features --features aes-openssl
-
-encrypt 32B             time:   [43.610 µs 44.109 µs 44.860 µs]
-
-decrypt 32B             time:   [27.540 µs 27.879 µs 28.184 µs]
-Found 1 outliers among 10 measurements (10.00%)
-  1 (10.00%) low mild
-
-encrypt 100M            time:   [12.529 ms 12.636 ms 12.748 ms]
-
-encrypt 200M            time:   [24.703 ms 24.812 ms 24.994 ms]
-Found 1 outliers among 10 measurements (10.00%)
-  1 (10.00%) high mild
-
-decrypt 100M            time:   [12.268 ms 12.452 ms 12.721 ms]
-
-decrypt 200M            time:   [24.102 ms 24.624 ms 25.574 ms]
-Found 1 outliers among 10 measurements (10.00%)
-  1 (10.00%) high severe
-```
-
-### AES backend (Pure Rust)
+| | AES-256-GCM, pure Rust (default) | AES-256-GCM, OpenSSL (`aes-openssl`) | XChaCha20-Poly1305 |
+| --- | --- | --- | --- |
+| encrypt 32 B | 34.9 µs | 34.6 µs | 34.6 µs |
+| decrypt 32 B | 23.1 µs | 22.7 µs | 23.2 µs |
+| encrypt 100 MiB | 17.5 ms | 10.7 ms | 102.9 ms |
+| decrypt 100 MiB | 17.4 ms | 10.5 ms | 95.2 ms |
+| encrypt 200 MiB | 35.0 ms | 21.4 ms | 197.4 ms |
+| decrypt 200 MiB | 34.8 ms | 21.0 ms | 192.6 ms |
 
 ```bash
-$ cargo bench --no-default-features --features aes-rust
-
-encrypt 32B             time:   [43.516 µs 44.269 µs 44.745 µs]
-
-decrypt 32B             time:   [28.463 µs 28.885 µs 29.119 µs]
-
-encrypt 100M            time:   [25.836 ms 26.286 ms 26.635 ms]
-
-encrypt 200M            time:   [51.666 ms 52.654 ms 53.652 ms]
-
-decrypt 100M            time:   [25.191 ms 25.443 ms 25.796 ms]
-
-decrypt 200M            time:   [51.772 ms 52.944 ms 53.901 ms]
-Found 1 outliers among 10 measurements (10.00%)
-  1 (10.00%) high mild
+cargo bench --features std                            # pure Rust AES-256-GCM and XChaCha20-Poly1305
+cargo bench --features std,aes-openssl -- aes-256-gcm # OpenSSL AES-256-GCM
 ```
 
-### XChaCha20 backend
-
-```bash
-$ cargo bench --no-default-features --features xchacha20
-
-encrypt 32B             time:   [45.041 µs 45.650 µs 46.246 µs]
-Found 1 outliers among 10 measurements (10.00%)
-  1 (10.00%) high mild
-
-decrypt 32B             time:   [28.111 µs 28.628 µs 29.112 µs]
-Found 1 outliers among 10 measurements (10.00%)
-  1 (10.00%) low mild
-
-encrypt 100M            time:   [108.56 ms 108.94 ms 109.68 ms]
-Found 2 outliers among 10 measurements (20.00%)
-  2 (20.00%) high mild
-
-encrypt 200M            time:   [217.71 ms 218.86 ms 219.70 ms]
-
-decrypt 100M            time:   [108.94 ms 109.84 ms 110.39 ms]
-
-decrypt 200M            time:   [215.22 ms 219.89 ms 226.11 ms]
-```
+On short messages the elliptic curve takes most of the time, so the ciphers are about equal. Without `std`, k256 skips its precomputed tables, and encrypting 32 bytes takes 44.6 µs instead of 34.9 µs (`cargo bench -- 32B`). Decrypting doesn't use them.
 
 ## Changelog
 

@@ -1,9 +1,16 @@
-// the README's examples use secp256k1, so its doctests can't run without it
-#![cfg_attr(feature = "secp256k1", doc = include_str!("../README.md"))]
+// the README's examples use both curves, so its doctests can't run without them. docs.rs builds with both
+#![cfg_attr(all(feature = "secp256k1", feature = "curve25519"), doc = include_str!("../README.md"))]
+#![cfg_attr(
+    not(all(feature = "secp256k1", feature = "curve25519")),
+    doc = "Elliptic Curve Integrated Encryption Scheme for secp256k1 and curve25519. The \
+           [README](https://github.com/ecies/rs#readme), which is the crate documentation with the `secp256k1` and \
+           `curve25519` features, as on [docs.rs](https://docs.rs/ecies/0.3), explains `Config` and the features."
+)]
 // docs.rs passes `--cfg docsrs`, and rustdoc then marks each item with the features it needs
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 extern crate alloc;
 
