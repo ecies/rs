@@ -1,0 +1,19 @@
+[package]
+name = "ecies-link-check"
+version = "0.0.0"
+description = "A binary that links ecies with its own dependencies only, as a user's binary does"
+edition = "2024"
+publish = false
+
+[dependencies]
+ecies = { path = "../..", default-features = false }
+
+# ecies's features, as a user turns them on
+[features]
+default = ["secp256k1"]
+secp256k1 = ["ecies/secp256k1"]
+curve25519 = ["ecies/curve25519"]
+std = ["ecies/std"]
+
+# not part of the ecies package's workspace
+[workspace]

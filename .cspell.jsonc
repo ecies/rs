@@ -26,7 +26,6 @@
     "keypair",
     "libsecp",
     "msrv",
-    "reqwest",
     "RUSTFLAGS",
     "sandybridge",
     "secp",

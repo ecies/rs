@@ -19,6 +19,15 @@ readme = "README.md"
 documentation = "https://docs.rs/ecies/latest/ecies/"
 homepage = "https://ecies.org/rs/"
 repository = "https://github.com/ecies/rs"
+# CI-only files that can't run from the package: the two scripts build nested crates, which Cargo leaves out, and the
+# pnpm project only makes and checks eciesjs's payloads. `tests/js/configs.rs` stays for the tests and the example
+exclude = [
+  "scripts/check-link.sh",
+  "scripts/test-cross-version.sh",
+  "tests/js/package.json",
+  "tests/js/payloads.mjs",
+  "tests/js/pnpm-lock.yaml",
+]
 
 # every curve and backend. `all-features` would enable the tombstones, which fail the build
 [package.metadata.docs.rs]
@@ -105,18 +114,13 @@ hex = { version = "0.4.3", default-features = false, features = ["alloc"] }
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3.76"
 
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-futures-util = "0.3.33"
-reqwest = { version = "0.13.4", default-features = false, features = [
-  "default-tls",
-  "form",
-] }
-tokio = { version = "1.53.1", default-features = false, features = [
-  "rt-multi-thread",
-] }
-
 [[bench]]
 harness = false
 name = "simple"
 path = "bench/simple.rs"
 required-features = ["secp256k1"]
+
+# payloads for eciesjs to decrypt, on every curve
+[[example]]
+name = "rust_payloads"
+required-features = ["secp256k1", "curve25519"]
