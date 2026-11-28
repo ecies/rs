@@ -33,8 +33,8 @@ pub(crate) trait Curve {
         compressed: bool,
     ) -> Result<Zeroizing<SharedSecret>, Error>;
     fn decapsulate(
-        pk: &Self::PublicKey,
-        peer_sk: &Self::SecretKey,
+        sender_pk: &Self::PublicKey,
+        sk: &Self::SecretKey,
         compressed: bool,
     ) -> Result<Zeroizing<SharedSecret>, Error>;
 }
@@ -74,11 +74,11 @@ macro_rules! impl_curve {
             }
 
             fn decapsulate(
-                pk: &Self::PublicKey,
-                peer_sk: &Self::SecretKey,
+                sender_pk: &Self::PublicKey,
+                sk: &Self::SecretKey,
                 compressed: bool,
             ) -> Result<Zeroizing<SharedSecret>, Error> {
-                $module::decapsulate(pk, peer_sk, compressed)
+                $module::decapsulate(sender_pk, sk, compressed)
             }
         }
     };
