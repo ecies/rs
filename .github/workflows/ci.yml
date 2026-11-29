@@ -114,6 +114,106 @@ jobs:
       - run: cargo build --features curve25519,std
       - run: cargo build --no-default-features --features curve25519
 
+  # 0.3 reads and writes the payloads of ecies 0.2.16, once per 0.2 setup (#178)
+  cross-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - run: cargo generate-lockfile
+        working-directory: tests/cross-version
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tests/cross-version
+
+      - name: Format and lint
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+        working-directory: tests/cross-version
+      - name: Test against 0.2.16
+        run: sh ./scripts/test-cross-version.sh
+
+  # payloads between this crate and eciesjs, in both directions
+  interop:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash # with pipefail, so a failure before `tee` fails the step
+    steps:
+      - uses: actions/checkout@v7
+
+      # the version in `packageManager`
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: tests/js/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: tests/js/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - run: cargo generate-lockfile
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install eciesjs
+        run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: tests/js
+
+      - name: Rust to JS
+        run: |
+          cargo run --example rust_payloads --features curve25519 | tee rust_payloads.txt
+          node tests/js/payloads.mjs decrypt rust_payloads.txt
+          cargo run --example rust_payloads --features curve25519,aes-openssl | tee rust_payloads.txt
+          node tests/js/payloads.mjs decrypt rust_payloads.txt
+
+      # replaces the committed payloads with fresh ones, printed so that a failure can be reproduced
+      - name: JS to Rust (fresh payloads)
+        run: |
+          node tests/js/payloads.mjs encrypt | tee tests/js_payloads.txt
+          cargo test --features curve25519 --test js_payloads
+          cargo test --features curve25519,aes-openssl --test js_payloads
+
+  # without `std`: a bare-metal build, and a host binary that links and runs
+  no-std:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          target: thumbv7em-none-eabihf
+          components: rustfmt, clippy
+
+      - run: cargo generate-lockfile
+      - run: cargo generate-lockfile
+        working-directory: tests/link-check
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            tests/link-check
+
+      - name: Build for bare metal
+        run: sh ./scripts/check-embedded.sh
+
+      - name: Format and lint the link check
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+        working-directory: tests/link-check
+      - name: Link and run without std
+        run: sh ./scripts/check-link.sh
+
   semver-checks:
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,10 @@
+{
+  "name": "ecies-interop",
+  "description": "Payloads between ecies and eciesjs, in both directions",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.7",
+  "dependencies": {
+    "eciesjs": "0.5.0"
+  }
+}

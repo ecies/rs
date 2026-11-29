@@ -1,0 +1,27 @@
+[package]
+name = "ecies-cross-version"
+version = "0.0.0"
+description = "Payloads between ecies 0.3 and ecies 0.2.16, in both directions, once per 0.2 setup"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+ecies = { path = "../..", features = ["curve25519"] }
+# 0.2.16 without `std` needs a critical-section implementation to link
+ecies02 = { package = "ecies", version = "=0.2.16", default-features = false, features = ["std"] }
+
+# 0.2's features, so a run reads like a 0.2 user's Cargo.toml: `cargo test --features x25519`
+[features]
+default = ["aes-openssl"]
+aes-openssl = ["ecies02/aes-openssl"]
+aes-rust = ["ecies02/aes-rust"]
+aes-short-nonce = ["ecies02/aes-short-nonce"]
+aes-12bytes-nonce = ["ecies02/aes-12bytes-nonce"]
+xchacha20 = ["ecies02/xchacha20"]
+x25519 = ["ecies02/x25519"]
+ed25519 = ["ecies02/ed25519"]
+# runs 0.3's AES-256-GCM on OpenSSL
+v03-aes-openssl = ["ecies/aes-openssl"]
+
+# not part of the ecies package's workspace
+[workspace]
