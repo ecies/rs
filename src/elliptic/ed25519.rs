@@ -25,11 +25,22 @@ impl SecretKey {
     pub fn to_bytes(&self) -> [u8; 32] {
         self.0
     }
+
+    /// The public key [`generate_keypair`] pairs with this key: the compressed point RFC 8032, section 5.1.5, derives
+    pub fn public_key(&self) -> PublicKey {
+        to_public_key(self).to_bytes()
+    }
 }
 
 impl From<[u8; 32]> for SecretKey {
     fn from(bytes: [u8; 32]) -> Self {
         Self(bytes)
+    }
+}
+
+impl AsRef<[u8]> for SecretKey {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
     }
 }
 
@@ -68,13 +79,21 @@ impl ZeroizeOnDrop for SecretKey {}
 pub type PublicKey = [u8; PUBLIC_KEY_SIZE];
 
 /// Generate a `(SecretKey, PublicKey)` pair
+///
+/// # Panics
+///
+/// If getrandom 0.4 fails to supply randomness
 pub fn generate_keypair() -> (SecretKey, PublicKey) {
     let sk = SecretKey(Generate::generate_from_rng(&mut UnwrapErr(SysRng)));
     let pk = to_public_key(&sk).to_bytes();
     (sk, pk)
 }
 
-/// Calculate a shared symmetric key of our secret key and peer's public key by hkdf. The key clears its bytes on drop
+/// The symmetric key a sender derives from its secret key and the receiver's public key, by HKDF over the sender's
+/// public key and the shared point. The key clears its bytes on drop
+///
+/// `compressed` is ignored, since Ed25519 keys have one encoding. It keeps the signature the same in each curve
+/// module. [`decapsulate`] derives the same key on the receiver's side
 pub fn encapsulate(sk: &SecretKey, peer_pk: &PublicKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
     encapsulate_with_sender(sk, &to_public_key(sk).to_bytes(), peer_pk, compressed)
 }
@@ -90,10 +109,14 @@ pub(crate) fn encapsulate_with_sender(
     Ok(hkdf_derive(sender_pk, shared_point.compress().as_bytes()))
 }
 
-/// Calculate a shared symmetric key of our public key and peer's secret key by hkdf. The key clears its bytes on drop
-pub fn decapsulate(pk: &PublicKey, peer_sk: &SecretKey, _compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
-    let shared_point = multiply(peer_sk, pk)?;
-    Ok(hkdf_derive(pk, shared_point.compress().as_bytes()))
+/// The symmetric key a receiver derives from the sender's public key and its own secret key: the one [`encapsulate`]
+/// gives the sender. The key clears its bytes on drop
+///
+/// `compressed` is ignored, since Ed25519 keys have one encoding. It keeps the signature the same in each curve module
+pub fn decapsulate(sender_pk: &PublicKey, sk: &SecretKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
+    let _ = compressed;
+    let shared_point = multiply(sk, sender_pk)?;
+    Ok(hkdf_derive(sender_pk, shared_point.compress().as_bytes()))
 }
 
 /// Parse secret key bytes

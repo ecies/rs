@@ -89,6 +89,7 @@ fn ed25519_secret_keys_hold_their_bytes() {
     let sk = SecretKey::from(bytes);
     assert_eq!(sk.as_bytes(), &bytes);
     assert_eq!(sk.to_bytes(), bytes);
+    assert_eq!(AsRef::<[u8]>::as_ref(&sk), bytes.as_slice());
     assert_eq!(sk, SecretKey::from(bytes));
 
     for i in 0..32 {
@@ -96,6 +97,27 @@ fn ed25519_secret_keys_hold_their_bytes() {
         other[i] ^= 1;
         assert_ne!(sk, SecretKey::from(other), "byte {i} differs");
     }
+}
+
+/// The public key [`ecies::ed25519::generate_keypair`] pairs with a secret key, for a key loaded from its bytes
+#[test]
+#[cfg(feature = "curve25519")]
+fn ed25519_secret_keys_derive_their_public_keys() {
+    use ecies::ed25519::SecretKey;
+
+    // test 1 in RFC 8032, section 7.1
+    let sk: [u8; 32] = hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let pk: [u8; 32] = hex::decode("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+        .unwrap()
+        .try_into()
+        .unwrap();
+    assert_eq!(SecretKey::from(sk).public_key(), pk);
+
+    let (sk, pk) = ecies::ed25519::generate_keypair();
+    assert_eq!(sk.public_key(), pk);
 }
 
 /// ecies's own key types, so x25519-dalek's major version stays out of the interface
@@ -139,6 +161,24 @@ fn x25519_secret_keys_hide_their_bytes() {
     assert_eq!(format!("{sk:?}"), "SecretKey(..)");
 }
 
+/// `Zeroize`, as the Ed25519 secret key has, so callers can clear a key before dropping it
+#[test]
+#[cfg(feature = "curve25519")]
+fn x25519_secret_keys_zeroize() {
+    use zeroize::Zeroize;
+
+    // Alice's secret key in RFC 7748, section 6.1
+    let bytes: [u8; 32] = hex::decode("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let mut sk = ecies::x25519::SecretKey::from(bytes);
+    // so the zeros come from `zeroize()`
+    assert_eq!(sk.as_bytes(), &bytes);
+    sk.zeroize();
+    assert_eq!(sk.as_bytes(), &[0; 32]);
+}
+
 #[test]
 #[cfg(feature = "curve25519")]
 fn curve25519_secret_keys_clear_their_bytes_on_drop() {
@@ -154,6 +194,27 @@ fn curve25519_secret_keys_clear_their_bytes_on_drop() {
     }
     assert_eq!(ed25519_sk.as_bytes(), &[0; 32]);
     assert_eq!(x25519_sk.as_bytes(), &[0; 32]);
+}
+
+/// k256's key clears its scalar when dropped, so the wrapper says so with `ZeroizeOnDrop`, as the curve25519 keys do
+#[test]
+#[cfg(feature = "secp256k1")]
+fn secp256k1_secret_keys_clear_their_bytes_on_drop() {
+    use core::mem::ManuallyDrop;
+    use zeroize::ZeroizeOnDrop;
+
+    fn zeroize_on_drop<T: ZeroizeOnDrop>(_: &T) {}
+
+    let mut sk = ManuallyDrop::new(ecies::secp256k1::SecretKey::parse_slice(&[0x42; 32]).unwrap());
+    zeroize_on_drop(&*sk);
+    // so the zeros after the drop come from the drop
+    assert_eq!(sk.serialize(), [0x42; 32]);
+    // SAFETY: the key holds only k256's 32-byte scalar, which stays in place and initialized after the drop runs. The
+    // test reads it, and doesn't drop the key again
+    unsafe {
+        ManuallyDrop::drop(&mut sk);
+    }
+    assert_eq!(sk.serialize(), [0; 32]);
 }
 
 /// Both sides derive the same symmetric key, and it clears its bytes on drop, so callers needn't wipe it

@@ -6,7 +6,7 @@ use rand_core::{CryptoRng, UnwrapErr};
 use k256::elliptic_curve::Generate;
 use k256::elliptic_curve::sec1::ToSec1Point;
 use k256::{NonZeroScalar, PublicKey as K256PublicKey, SecretKey as K256SecretKey};
-use zeroize::Zeroizing;
+use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 use crate::Error;
 use crate::consts::SharedSecret;
@@ -23,8 +23,15 @@ impl core::fmt::Debug for SecretKey {
     }
 }
 
+// k256's `SecretKey` clears its scalar when dropped
+impl ZeroizeOnDrop for SecretKey {}
+
 impl SecretKey {
     /// Generate a random `SecretKey` from the OS's cryptographically secure random number generator
+    ///
+    /// # Panics
+    ///
+    /// If getrandom 0.4 fails to supply randomness. [`generate_from_rng`](Self::generate_from_rng) takes your own RNG
     pub fn generate() -> Self {
         Self::generate_from_rng(&mut UnwrapErr(SysRng))
     }
@@ -115,13 +122,22 @@ impl PublicKey {
 }
 
 /// Generate a `(SecretKey, PublicKey)` pair
+///
+/// # Panics
+///
+/// If getrandom 0.4 fails to supply randomness
 pub fn generate_keypair() -> (SecretKey, PublicKey) {
     let sk = SecretKey::generate();
     let pk = PublicKey::from_secret_key(&sk);
     (sk, pk)
 }
 
-/// Calculate a shared symmetric key of our secret key and peer's public key by hkdf. The key clears its bytes on drop
+/// The symmetric key a sender derives from its secret key and the receiver's public key, by HKDF over the sender's
+/// public key and the shared point. The key clears its bytes on drop
+///
+/// `compressed` picks the encoding of both points: pass
+/// [`Config::is_hkdf_key_compressed`](crate::Config::is_hkdf_key_compressed) to derive the key of a payload made with
+/// that config. [`decapsulate`] derives the same key on the receiver's side
 pub fn encapsulate(sk: &SecretKey, peer_pk: &PublicKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
     encapsulate_with_sender(sk, &PublicKey::from_secret_key(sk), peer_pk, compressed)
 }
@@ -138,11 +154,16 @@ pub(crate) fn encapsulate_with_sender(
     Ok(get_shared_secret(sender_pk, &shared_point, compressed))
 }
 
-/// Calculate a shared symmetric key of our public key and peer's secret key by hkdf. The key clears its bytes on drop
-pub fn decapsulate(pk: &PublicKey, peer_sk: &SecretKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
-    let mut shared_point = *pk;
-    shared_point.tweak_mul_assign(peer_sk)?;
-    Ok(get_shared_secret(pk, &shared_point, compressed))
+/// The symmetric key a receiver derives from the sender's public key and its own secret key: the one [`encapsulate`]
+/// gives the sender, when both pass the same `compressed`. The key clears its bytes on drop
+///
+/// `compressed` picks the encoding of both points: pass
+/// [`Config::is_hkdf_key_compressed`](crate::Config::is_hkdf_key_compressed) to derive the key of a payload made with
+/// that config
+pub fn decapsulate(sender_pk: &PublicKey, sk: &SecretKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
+    let mut shared_point = *sender_pk;
+    shared_point.tweak_mul_assign(sk)?;
+    Ok(get_shared_secret(sender_pk, &shared_point, compressed))
 }
 
 /// Parse secret key bytes

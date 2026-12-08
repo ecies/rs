@@ -95,6 +95,10 @@ pub use crate::secp256k1::SecretKey;
 ///
 /// * `receiver_pub` - The u8 array reference of a receiver's public key
 /// * `msg` - The u8 array reference of the message to encrypt
+///
+/// # Panics
+///
+/// If getrandom 0.4 fails to supply randomness for the ephemeral key and the nonce
 #[cfg(feature = "secp256k1")]
 pub fn encrypt(receiver_pub: &[u8], msg: &[u8]) -> Result<Vec<u8>, Error> {
     encrypt_with_config(receiver_pub, msg, &[], &Config::DEFAULT)
@@ -114,6 +118,10 @@ pub fn encrypt(receiver_pub: &[u8], msg: &[u8]) -> Result<Vec<u8>, Error> {
 /// * `msg` - The message to encrypt
 /// * `aad` - The additional data to authenticate, or `&[]` for none
 /// * `config` - The config both parties use
+///
+/// # Panics
+///
+/// If getrandom 0.4 fails to supply randomness for the ephemeral key and the nonce
 pub fn encrypt_with_config(receiver_pub: &[u8], msg: &[u8], aad: &[u8], config: &Config) -> Result<Vec<u8>, Error> {
     match config.elliptic_curve {
         #[cfg(feature = "secp256k1")]

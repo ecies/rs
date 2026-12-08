@@ -4,7 +4,7 @@ use getrandom::SysRng;
 use rand_core::UnwrapErr;
 use subtle::ConstantTimeEq;
 use x25519_dalek::StaticSecret;
-use zeroize::{ZeroizeOnDrop, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::Error;
 use crate::consts::{CURVE25519_PUBLIC_KEY_SIZE as PUBLIC_KEY_SIZE, SharedSecret};
@@ -51,6 +51,14 @@ impl PartialEq for SecretKey {
 
 impl Eq for SecretKey {}
 
+impl Zeroize for SecretKey {
+    fn zeroize(&mut self) {
+        // `StaticSecret` has no `Zeroize`, but its `Drop` clears its bytes, which the assignment runs in place before
+        // writing the all-zero key there
+        self.0 = StaticSecret::from([0; 32]);
+    }
+}
+
 // x25519-dalek's `StaticSecret` clears its bytes when dropped
 impl ZeroizeOnDrop for SecretKey {}
 
@@ -87,13 +95,21 @@ impl AsRef<[u8]> for PublicKey {
 }
 
 /// Generate a `(SecretKey, PublicKey)` pair
+///
+/// # Panics
+///
+/// If getrandom 0.4 fails to supply randomness
 pub fn generate_keypair() -> (SecretKey, PublicKey) {
     let sk = SecretKey(StaticSecret::random_from_rng(&mut UnwrapErr(SysRng)));
     let pk = PublicKey::from(&sk);
     (sk, pk)
 }
 
-/// Calculate a shared symmetric key of our secret key and peer's public key by hkdf. The key clears its bytes on drop
+/// The symmetric key a sender derives from its secret key and the receiver's public key, by HKDF over the sender's
+/// public key and the shared point. The key clears its bytes on drop
+///
+/// `compressed` is ignored, since X25519 keys have one encoding. It keeps the signature the same in each curve
+/// module. [`decapsulate`] derives the same key on the receiver's side
 pub fn encapsulate(sk: &SecretKey, peer_pk: &PublicKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
     encapsulate_with_sender(sk, &PublicKey::from(sk), peer_pk, compressed)
 }
@@ -109,10 +125,14 @@ pub(crate) fn encapsulate_with_sender(
     Ok(hkdf_derive(sender_pk.as_bytes(), shared_point.as_bytes()))
 }
 
-/// Calculate a shared symmetric key of our public key and peer's secret key by hkdf. The key clears its bytes on drop
-pub fn decapsulate(pk: &PublicKey, peer_sk: &SecretKey, _compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
-    let shared_point = diffie_hellman(peer_sk, pk)?;
-    Ok(hkdf_derive(pk.as_bytes(), shared_point.as_bytes()))
+/// The symmetric key a receiver derives from the sender's public key and its own secret key: the one [`encapsulate`]
+/// gives the sender. The key clears its bytes on drop
+///
+/// `compressed` is ignored, since X25519 keys have one encoding. It keeps the signature the same in each curve module
+pub fn decapsulate(sender_pk: &PublicKey, sk: &SecretKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
+    let _ = compressed;
+    let shared_point = diffie_hellman(sk, sender_pk)?;
+    Ok(hkdf_derive(sender_pk.as_bytes(), shared_point.as_bytes()))
 }
 
 /// A low-order public key makes the shared point all zeros, so anyone could decrypt (#180, RFC 7748 section 6.1)
