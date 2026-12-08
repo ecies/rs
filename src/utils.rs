@@ -1,13 +1,20 @@
 pub use crate::consts::SharedSecret;
-/// The default curve's, [`secp256k1::decapsulate`](crate::secp256k1::decapsulate)
+// The default curve's functions. Listed as re-exports, not inlined, through the public path the docs show: an inlined
+// copy gets a page of its own, which rustdoc then links to in place of the `secp256k1` one, even from inside
+// `secp256k1`. The doc lines appear only as the search results' descriptions, path first, since the results row cuts
+// off their end
+/// `secp256k1::decapsulate`, on the default curve
 #[cfg(feature = "secp256k1")]
-pub use crate::elliptic::secp256k1::decapsulate;
-/// The default curve's, [`secp256k1::encapsulate`](crate::secp256k1::encapsulate)
+#[doc(no_inline)]
+pub use crate::secp256k1::decapsulate;
+/// `secp256k1::encapsulate`, on the default curve
 #[cfg(feature = "secp256k1")]
-pub use crate::elliptic::secp256k1::encapsulate;
-/// The default curve's, [`secp256k1::generate_keypair`](crate::secp256k1::generate_keypair)
+#[doc(no_inline)]
+pub use crate::secp256k1::encapsulate;
+/// `secp256k1::generate_keypair`, on the default curve
 #[cfg(feature = "secp256k1")]
-pub use crate::elliptic::secp256k1::generate_keypair;
+#[doc(no_inline)]
+pub use crate::secp256k1::generate_keypair;
 
 #[cfg(test)]
 pub mod tests {

@@ -77,12 +77,17 @@ pub use elliptic::secp256k1;
 #[cfg(feature = "curve25519")]
 pub use elliptic::{ed25519, x25519};
 pub use error::Error;
-/// The default curve's public key, [`secp256k1::PublicKey`]
+// The default curve's keys. Listed as re-exports, not inlined, through the public path the docs show: an inlined copy
+// gets a page of its own, which rustdoc then links to in place of the `secp256k1` one, even from inside `secp256k1`.
+// The doc lines appear only as the search results' descriptions, path first, since the results row cuts off their end
+/// `secp256k1::PublicKey`, the default curve's public key
 #[cfg(feature = "secp256k1")]
-pub use secp256k1::PublicKey;
-/// The default curve's secret key, [`secp256k1::SecretKey`]
+#[doc(no_inline)]
+pub use crate::secp256k1::PublicKey;
+/// `secp256k1::SecretKey`, the default curve's secret key
 #[cfg(feature = "secp256k1")]
-pub use secp256k1::SecretKey;
+#[doc(no_inline)]
+pub use crate::secp256k1::SecretKey;
 
 /// Encrypt a message to a secp256k1 public key, with [`Config::DEFAULT`] and no AAD
 ///

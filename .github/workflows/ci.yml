@@ -61,6 +61,20 @@ jobs:
       # the features docs.rs builds with, from Cargo.toml's [package.metadata.docs.rs]
       - name: Check doc
         run: cargo doc --no-deps --features curve25519,aes-openssl
+      # The default curve's re-exports are listed as re-exports, so each secp256k1 item has one page, which every link
+      # leads to (#188, #190). rustdoc warns about nothing when one is inlined again, but its page comes back
+      - name: Check the re-exports have no pages
+        shell: bash
+        run: |
+          found=0
+          for page in struct.PublicKey.html struct.SecretKey.html \
+            utils/fn.decapsulate.html utils/fn.encapsulate.html utils/fn.generate_keypair.html; do
+            if [ -e "target/doc/ecies/$page" ]; then
+              echo "::error::target/doc/ecies/$page exists: its re-export is inlined and needs #[doc(no_inline)]"
+              found=1
+            fi
+          done
+          exit $found
 
       # wasm-bindgen-test-runner must match the locked wasm-bindgen exactly; versions missing from install-action's manifest fall back to cargo-binstall
       - name: Get wasm-bindgen version
