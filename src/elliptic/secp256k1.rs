@@ -12,6 +12,7 @@ use crate::Error;
 use crate::consts::SharedSecret;
 use crate::symmetric::hkdf_derive;
 
+/// A secp256k1 secret key: a nonzero scalar below the curve order, encoded as 32 big-endian bytes
 // k256 compares secret keys in constant time
 #[derive(Clone, Eq, PartialEq)]
 pub struct SecretKey(K256SecretKey);
@@ -49,6 +50,8 @@ impl SecretKey {
     }
 }
 
+/// A secp256k1 public key: a point on the curve other than the point at infinity. [`PublicKey::parse_slice`] reads it
+/// in each encoding [`PublicKeyFormat`] lists
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PublicKey(K256PublicKey);
 

@@ -64,6 +64,7 @@ impl Drop for SecretKey {
 
 impl ZeroizeOnDrop for SecretKey {}
 
+/// An Ed25519 public key: the 32-byte encoded point (RFC 8032, section 5.1.2)
 pub type PublicKey = [u8; PUBLIC_KEY_SIZE];
 
 /// Generate a `(SecretKey, PublicKey)` pair
