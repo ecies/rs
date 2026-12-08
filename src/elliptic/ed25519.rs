@@ -28,7 +28,7 @@ impl SecretKey {
 
     /// The public key [`generate_keypair`] pairs with this key: the compressed point RFC 8032, section 5.1.5, derives
     pub fn public_key(&self) -> PublicKey {
-        to_public_key(self).to_bytes()
+        PublicKey(to_public_key(self).to_bytes())
     }
 }
 
@@ -76,7 +76,30 @@ impl Drop for SecretKey {
 impl ZeroizeOnDrop for SecretKey {}
 
 /// An Ed25519 public key: the 32-byte encoded point (RFC 8032, section 5.1.2)
-pub type PublicKey = [u8; PUBLIC_KEY_SIZE];
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PublicKey([u8; PUBLIC_KEY_SIZE]);
+
+impl PublicKey {
+    pub fn as_bytes(&self) -> &[u8; PUBLIC_KEY_SIZE] {
+        &self.0
+    }
+
+    pub fn to_bytes(&self) -> [u8; PUBLIC_KEY_SIZE] {
+        self.0
+    }
+}
+
+impl From<[u8; PUBLIC_KEY_SIZE]> for PublicKey {
+    fn from(bytes: [u8; PUBLIC_KEY_SIZE]) -> Self {
+        Self(bytes)
+    }
+}
+
+impl AsRef<[u8]> for PublicKey {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
 
 /// Generate a `(SecretKey, PublicKey)` pair
 ///
@@ -85,7 +108,7 @@ pub type PublicKey = [u8; PUBLIC_KEY_SIZE];
 /// If getrandom 0.4 fails to supply randomness
 pub fn generate_keypair() -> (SecretKey, PublicKey) {
     let sk = SecretKey(Generate::generate_from_rng(&mut UnwrapErr(SysRng)));
-    let pk = to_public_key(&sk).to_bytes();
+    let pk = sk.public_key();
     (sk, pk)
 }
 
@@ -95,7 +118,7 @@ pub fn generate_keypair() -> (SecretKey, PublicKey) {
 /// `compressed` is ignored, since Ed25519 keys have one encoding. It keeps the signature the same in each curve
 /// module. [`decapsulate`] derives the same key on the receiver's side
 pub fn encapsulate(sk: &SecretKey, peer_pk: &PublicKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
-    encapsulate_with_sender(sk, &to_public_key(sk).to_bytes(), peer_pk, compressed)
+    encapsulate_with_sender(sk, &sk.public_key(), peer_pk, compressed)
 }
 
 /// Same as [`encapsulate`], but with the sender's public key provided to skip its derivation
@@ -106,7 +129,7 @@ pub(crate) fn encapsulate_with_sender(
     _compressed: bool,
 ) -> Result<Zeroizing<SharedSecret>, Error> {
     let shared_point = multiply(sk, peer_pk)?;
-    Ok(hkdf_derive(sender_pk, shared_point.compress().as_bytes()))
+    Ok(hkdf_derive(sender_pk.as_bytes(), shared_point.compress().as_bytes()))
 }
 
 /// The symmetric key a receiver derives from the sender's public key and its own secret key: the one [`encapsulate`]
@@ -116,7 +139,7 @@ pub(crate) fn encapsulate_with_sender(
 pub fn decapsulate(sender_pk: &PublicKey, sk: &SecretKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
     let _ = compressed;
     let shared_point = multiply(sk, sender_pk)?;
-    Ok(hkdf_derive(sender_pk, shared_point.compress().as_bytes()))
+    Ok(hkdf_derive(sender_pk.as_bytes(), shared_point.compress().as_bytes()))
 }
 
 /// Parse secret key bytes
@@ -128,19 +151,18 @@ pub(crate) fn parse_sk(sk: &[u8]) -> Result<SecretKey, Error> {
 
 /// Parse public key bytes
 pub(crate) fn parse_pk(pk: &[u8]) -> Result<PublicKey, Error> {
-    pk.try_into().map_err(|_| Error::InvalidPublicKey)
+    <[u8; PUBLIC_KEY_SIZE]>::try_from(pk)
+        .map(PublicKey)
+        .map_err(|_| Error::InvalidPublicKey)
 }
 
 /// Public key to bytes
 pub(crate) fn pk_to_vec(pk: &PublicKey, _compressed: bool) -> Vec<u8> {
-    pk.to_vec()
+    pk.0.to_vec()
 }
 
 fn multiply(sk: &SecretKey, pk: &PublicKey) -> Result<EdwardsPoint, Error> {
-    let point = CompressedEdwardsY::from_slice(pk)
-        .unwrap() // never fails
-        .decompress()
-        .ok_or(Error::InvalidPublicKey)?;
+    let point = CompressedEdwardsY(pk.0).decompress().ok_or(Error::InvalidPublicKey)?;
 
     // A small-order point makes the shared point the identity, so anyone could decrypt. A mixed-order point is
     // harmless here, but eciesjs usually computes a different shared point for it, so it is refused too, as
@@ -198,7 +220,7 @@ mod known_tests {
         let pk = parse_pk(&decode_hex(pk)).unwrap();
         let shared = parse_pk(&decode_hex(shared)).unwrap();
 
-        assert_eq!(multiply(&sk, &pk).unwrap().compress().as_bytes(), shared.as_slice());
+        assert_eq!(multiply(&sk, &pk).unwrap().compress().as_bytes(), shared.as_bytes());
     }
 
     #[test]
@@ -278,7 +300,7 @@ mod random_tests {
     #[test]
     pub fn test_random() {
         let (sk, pk) = generate_keypair();
-        test_enc_dec(sk.as_bytes(), &pk);
+        test_enc_dec(sk.as_bytes(), pk.as_bytes());
     }
 }
 
@@ -312,7 +334,7 @@ mod error_tests {
 
         assert_eq!(decrypt(sk.as_bytes(), &[]), Err(Error::InvalidMessage));
         // a valid ephemeral key with nothing after it
-        assert_eq!(decrypt(sk.as_bytes(), &pk), Err(Error::InvalidMessage));
+        assert_eq!(decrypt(sk.as_bytes(), pk.as_bytes()), Err(Error::InvalidMessage));
     }
 
     #[test]
@@ -320,7 +342,7 @@ mod error_tests {
         let (_, pk1) = generate_keypair();
         let (sk2, _) = generate_keypair();
 
-        let encrypted = encrypt(&pk1, MSG.as_bytes()).unwrap();
+        let encrypted = encrypt(pk1.as_bytes(), MSG.as_bytes()).unwrap();
         assert_eq!(decrypt(sk2.as_bytes(), &encrypted), Err(Error::InvalidMessage));
     }
 }
@@ -400,11 +422,11 @@ mod small_order_tests {
 
     /// The bytes of every small-order encoding curve25519-dalek decodes, canonical ones first
     fn small_order_encodings() -> Vec<PublicKey> {
-        let canonical = SMALL_ORDER.map(|hex| point(hex).compress().to_bytes());
+        let canonical = SMALL_ORDER.map(|hex| PublicKey::from(point(hex).compress().to_bytes()));
         let non_canonical = NON_CANONICAL_SMALL_ORDER.map(|hex| {
-            let bytes: PublicKey = decode_hex(hex).try_into().unwrap();
+            let bytes: [u8; PUBLIC_KEY_SIZE] = decode_hex(hex).try_into().unwrap();
             assert_ne!(point(hex).compress().to_bytes(), bytes, "{hex} is canonical");
-            bytes
+            PublicKey::from(bytes)
         });
         let encodings: Vec<PublicKey> = canonical.into_iter().chain(non_canonical).collect();
         for (i, encoding) in encodings.iter().enumerate() {
@@ -415,14 +437,14 @@ mod small_order_tests {
 
     /// An honest public key plus each small-order point other than the identity
     fn mixed_order_keys(pk: &PublicKey) -> [PublicKey; 7] {
-        let honest = CompressedEdwardsY(*pk).decompress().unwrap();
-        core::array::from_fn(|i| (honest + point(SMALL_ORDER[i + 1])).compress().to_bytes())
+        let honest = CompressedEdwardsY(pk.to_bytes()).decompress().unwrap();
+        core::array::from_fn(|i| PublicKey::from((honest + point(SMALL_ORDER[i + 1])).compress().to_bytes()))
     }
 
     /// A payload as its author makes it: the ephemeral key, then the message encrypted with the key both sides derive
     fn forge(ephemeral: &PublicKey, shared_point: &[u8; PUBLIC_KEY_SIZE]) -> Vec<u8> {
-        let mut payload = ephemeral.to_vec();
-        let key = hkdf_derive(ephemeral, shared_point);
+        let mut payload = ephemeral.as_bytes().to_vec();
+        let key = hkdf_derive(ephemeral.as_bytes(), shared_point);
         sym_encrypt_into(
             &mut payload,
             key.as_slice(),
@@ -439,7 +461,7 @@ mod small_order_tests {
     pub fn rejects_small_order_public_keys() {
         let (sk, _) = generate_keypair();
         for pk in small_order_encodings() {
-            assert_eq!(encrypt(&pk, MSG), Err(Error::InvalidPublicKey));
+            assert_eq!(encrypt(pk.as_bytes(), MSG), Err(Error::InvalidPublicKey));
             assert_eq!(encapsulate(&sk, &pk, false), Err(Error::InvalidPublicKey));
         }
     }
@@ -447,9 +469,9 @@ mod small_order_tests {
     #[test]
     pub fn rejects_mixed_order_public_keys() {
         let (sk, pk) = generate_keypair();
-        assert!(encrypt(&pk, MSG).is_ok());
+        assert!(encrypt(pk.as_bytes(), MSG).is_ok());
         for mixed in mixed_order_keys(&pk) {
-            assert_eq!(encrypt(&mixed, MSG), Err(Error::InvalidPublicKey));
+            assert_eq!(encrypt(mixed.as_bytes(), MSG), Err(Error::InvalidPublicKey));
             assert_eq!(encapsulate(&sk, &mixed, false), Err(Error::InvalidPublicKey));
         }
     }
@@ -473,9 +495,11 @@ mod small_order_tests {
         // [r]G + T: the clamped scalar is a multiple of 8, so the torsion part used to cancel and leave [r]pk
         let (sk, pk) = generate_keypair();
         let r = Scalar::from(0x0123_4567_89ab_cdef_u64);
-        let shared_point = (CompressedEdwardsY(pk).decompress().unwrap() * r).compress().to_bytes();
+        let shared_point = (CompressedEdwardsY(pk.to_bytes()).decompress().unwrap() * r)
+            .compress()
+            .to_bytes();
 
-        let honest = (G * r).compress().to_bytes();
+        let honest = PublicKey::from((G * r).compress().to_bytes());
         assert_eq!(decrypt(sk.as_bytes(), &forge(&honest, &shared_point)).unwrap(), MSG);
 
         for ephemeral in mixed_order_keys(&honest) {

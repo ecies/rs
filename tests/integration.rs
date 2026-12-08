@@ -93,7 +93,7 @@ fn ignores_compression_flags_on_curve25519() {
     let (ed25519_sk, ed25519_pk) = ecies::ed25519::generate_keypair();
     let keys = [
         (EllipticCurve::X25519, x25519_sk.to_bytes(), x25519_pk.to_bytes()),
-        (EllipticCurve::Ed25519, ed25519_sk.to_bytes(), ed25519_pk),
+        (EllipticCurve::Ed25519, ed25519_sk.to_bytes(), ed25519_pk.to_bytes()),
     ];
 
     for (elliptic_curve, sk, pk) in keys {

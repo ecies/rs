@@ -19,7 +19,7 @@ fn keypair(curve: EllipticCurve) -> (Vec<u8>, Vec<u8>) {
         }
         EllipticCurve::Ed25519 => {
             let (sk, pk) = ecies::ed25519::generate_keypair();
-            (sk.to_bytes().to_vec(), pk.to_vec())
+            (sk.to_bytes().to_vec(), pk.to_bytes().to_vec())
         }
         curve => unimplemented!("{curve:?}"),
     }

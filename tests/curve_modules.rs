@@ -103,7 +103,7 @@ fn ed25519_secret_keys_hold_their_bytes() {
 #[test]
 #[cfg(feature = "curve25519")]
 fn ed25519_secret_keys_derive_their_public_keys() {
-    use ecies::ed25519::SecretKey;
+    use ecies::ed25519::{PublicKey, SecretKey};
 
     // test 1 in RFC 8032, section 7.1
     let sk: [u8; 32] = hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
@@ -114,10 +114,33 @@ fn ed25519_secret_keys_derive_their_public_keys() {
         .unwrap()
         .try_into()
         .unwrap();
-    assert_eq!(SecretKey::from(sk).public_key(), pk);
+    assert_eq!(SecretKey::from(sk).public_key(), PublicKey::from(pk));
 
     let (sk, pk) = ecies::ed25519::generate_keypair();
     assert_eq!(sk.public_key(), pk);
+}
+
+/// ecies's own type, as the X25519 public key is, with the same conversions to and from its 32 bytes
+#[test]
+#[cfg(feature = "curve25519")]
+fn ed25519_public_keys_hold_their_bytes() {
+    use ecies::ed25519::{PublicKey, SecretKey};
+
+    // test 1 in RFC 8032, section 7.1
+    let sk_bytes: [u8; 32] = hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let pk_bytes: [u8; 32] = hex::decode("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+        .unwrap()
+        .try_into()
+        .unwrap();
+
+    let pk = SecretKey::from(sk_bytes).public_key();
+    assert_eq!(pk.as_bytes(), &pk_bytes);
+    assert_eq!(pk.to_bytes(), pk_bytes);
+    assert_eq!(pk, PublicKey::from(pk_bytes));
+    assert_eq!(AsRef::<[u8]>::as_ref(&pk), pk_bytes.as_slice());
 }
 
 /// ecies's own key types, so x25519-dalek's major version stays out of the interface

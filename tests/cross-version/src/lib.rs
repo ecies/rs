@@ -66,7 +66,7 @@ fn receiver() -> (Vec<u8>, Vec<Vec<u8>>) {
         }
         EllipticCurve::Ed25519 => {
             let (sk, pk) = ecies::ed25519::generate_keypair();
-            (sk.to_bytes().to_vec(), vec![pk.to_vec()])
+            (sk.to_bytes().to_vec(), vec![pk.to_bytes().to_vec()])
         }
         curve => unreachable!("{curve:?} has no 0.2 feature"),
     }

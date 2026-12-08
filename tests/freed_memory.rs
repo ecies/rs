@@ -144,14 +144,14 @@ fn x25519_frees_no_copy_of_the_shared_point() {
 #[test]
 #[cfg(feature = "curve25519")]
 fn ed25519_frees_no_copy_of_the_shared_point() {
-    use ecies::ed25519::{SecretKey, decapsulate, encapsulate};
+    use ecies::ed25519::{PublicKey, SecretKey, decapsulate, encapsulate};
 
     // the keys of tests 1 and 2 in RFC 8032, section 7.1, and their shared point, worked out apart from
     // curve25519-dalek
     let sk1: SecretKey = bytes32("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60").into();
-    let pk1 = bytes32("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+    let pk1: PublicKey = bytes32("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a").into();
     let sk2: SecretKey = bytes32("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb").into();
-    let pk2 = bytes32("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c");
+    let pk2: PublicKey = bytes32("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c").into();
     let shared_point = leak_hex("d27ac4ead7e840291e69e65c71e9e488f86fff5467dfbc19a8c2d4c3215f0532");
 
     let leaks = calls_that_free_a_copy_of(
