@@ -32,6 +32,6 @@ fn main() {
         let (sk, pk) = ecies::x25519::generate_keypair();
         round_trip(EllipticCurve::X25519, &sk.to_bytes(), pk.as_bytes());
         let (sk, pk) = ecies::ed25519::generate_keypair();
-        round_trip(EllipticCurve::Ed25519, &sk.to_bytes(), &pk);
+        round_trip(EllipticCurve::Ed25519, &sk.to_bytes(), pk.as_bytes());
     }
 }
