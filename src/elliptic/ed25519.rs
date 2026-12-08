@@ -18,10 +18,12 @@ use crate::symmetric::hkdf_derive;
 pub struct SecretKey([u8; 32]);
 
 impl SecretKey {
+    /// The 32-byte seed
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
 
+    /// A copy of the 32-byte seed. The copy isn't cleared on drop: wrap it in [`Zeroizing`] for that
     pub fn to_bytes(&self) -> [u8; 32] {
         self.0
     }
@@ -76,14 +78,19 @@ impl Drop for SecretKey {
 impl ZeroizeOnDrop for SecretKey {}
 
 /// An Ed25519 public key: the 32-byte encoded point (RFC 8032, section 5.1.2)
+///
+/// `From<[u8; 32]>` takes any 32 bytes. [`encapsulate`] and [`decapsulate`] refuse bytes that aren't a point of the
+/// curve, and a point of small or mixed order
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PublicKey([u8; PUBLIC_KEY_SIZE]);
 
 impl PublicKey {
+    /// The 32 bytes of the encoded point
     pub fn as_bytes(&self) -> &[u8; PUBLIC_KEY_SIZE] {
         &self.0
     }
 
+    /// A copy of the 32 bytes of the encoded point
     pub fn to_bytes(&self) -> [u8; PUBLIC_KEY_SIZE] {
         self.0
     }
@@ -117,6 +124,10 @@ pub fn generate_keypair() -> (SecretKey, PublicKey) {
 ///
 /// `compressed` is ignored, since Ed25519 keys have one encoding. It keeps the signature the same in each curve
 /// module. [`decapsulate`] derives the same key on the receiver's side
+///
+/// # Errors
+///
+/// [`Error::InvalidPublicKey`] if `peer_pk` isn't a point of the curve, or is a point of small or mixed order
 pub fn encapsulate(sk: &SecretKey, peer_pk: &PublicKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
     encapsulate_with_sender(sk, &sk.public_key(), peer_pk, compressed)
 }
@@ -136,6 +147,10 @@ pub(crate) fn encapsulate_with_sender(
 /// gives the sender. The key clears its bytes on drop
 ///
 /// `compressed` is ignored, since Ed25519 keys have one encoding. It keeps the signature the same in each curve module
+///
+/// # Errors
+///
+/// [`Error::InvalidPublicKey`] if `sender_pk` isn't a point of the curve, or is a point of small or mixed order
 pub fn decapsulate(sender_pk: &PublicKey, sk: &SecretKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
     let _ = compressed;
     let shared_point = multiply(sk, sender_pk)?;
@@ -306,12 +321,22 @@ mod random_tests {
 
 #[cfg(test)]
 mod error_tests {
-    use super::generate_keypair;
     use super::on_curve::{decrypt, encrypt};
+    use super::{PUBLIC_KEY_SIZE, PublicKey, decapsulate, encapsulate, generate_keypair};
     use crate::Error;
     use crate::consts::ZERO_SECRET;
+    use crate::utils::tests::decode_hex;
 
     const MSG: &str = "hello world🌍";
+
+    /// Encodings of a y that no point has: RFC 8032, section 5.1.3, fails to decode y when (y² − 1) / (d·y² + 1) has
+    /// no square root mod p. Worked out apart from curve25519-dalek: y = 2 is the smallest such y and p − 2 the
+    /// largest below p, and the x sign bit, set in the second, doesn't change that
+    const NOT_POINTS: [&str; 3] = [
+        "0200000000000000000000000000000000000000000000000000000000000000",
+        "0200000000000000000000000000000000000000000000000000000000000080",
+        "ebffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    ];
 
     #[test]
     pub fn rejects_invalid_key_lengths() {
@@ -320,6 +345,33 @@ mod error_tests {
         for key in invalid_keys {
             assert_eq!(encrypt(key, MSG.as_bytes()), Err(Error::InvalidPublicKey));
             assert_eq!(decrypt(key, &[]), Err(Error::InvalidSecretKey));
+        }
+    }
+
+    /// `PublicKey::from` takes any 32 bytes, so the key exchange is where bytes that aren't a point are refused
+    #[test]
+    pub fn rejects_public_keys_off_the_curve() {
+        let (sk, pk) = generate_keypair();
+        let payload = encrypt(pk.as_bytes(), MSG.as_bytes()).unwrap();
+        assert_eq!(decrypt(sk.as_bytes(), &payload).unwrap(), MSG.as_bytes());
+
+        for hex in NOT_POINTS {
+            let bytes: [u8; PUBLIC_KEY_SIZE] = decode_hex(hex).try_into().unwrap();
+            let not_point = PublicKey::from(bytes);
+            assert_eq!(encrypt(&bytes, MSG.as_bytes()), Err(Error::InvalidPublicKey), "{hex}");
+            assert_eq!(
+                encapsulate(&sk, &not_point, false),
+                Err(Error::InvalidPublicKey),
+                "{hex}"
+            );
+            assert_eq!(
+                decapsulate(&not_point, &sk, false),
+                Err(Error::InvalidPublicKey),
+                "{hex}"
+            );
+            // as the ephemeral key of a payload that decrypts with its own
+            let forged = [&bytes[..], &payload[PUBLIC_KEY_SIZE..]].concat();
+            assert_eq!(decrypt(sk.as_bytes(), &forged), Err(Error::InvalidPublicKey), "{hex}");
         }
     }
 

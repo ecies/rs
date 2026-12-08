@@ -43,6 +43,11 @@ impl SecretKey {
         Self(K256SecretKey::from(NonZeroScalar::generate_from_rng(rng)))
     }
 
+    /// Read a secret key from its 32 big-endian bytes
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidSecretKey`] if `sk` isn't 32 bytes, or is zero or at least the curve order
     pub fn parse_slice(sk: &[u8]) -> Result<Self, Error> {
         if sk.len() != 32 {
             return Err(Error::InvalidSecretKey);
@@ -52,6 +57,8 @@ impl SecretKey {
             .map_err(|_| Error::InvalidSecretKey)
     }
 
+    /// The 32 big-endian bytes [`parse_slice`](Self::parse_slice) reads. The copy isn't cleared on drop: wrap it in
+    /// [`Zeroizing`] for that
     pub fn serialize(&self) -> [u8; 32] {
         self.0.to_bytes().into()
     }
@@ -74,10 +81,17 @@ pub enum PublicKeyFormat {
 }
 
 impl PublicKey {
+    /// The public key of `sk`: the generator times its scalar
     pub fn from_secret_key(sk: &SecretKey) -> Self {
         Self(sk.0.public_key())
     }
 
+    /// Read a public key in `format`, or, with `None`, in the format its length gives
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidPublicKey`] if the length or first byte doesn't match the format, or the bytes aren't a point
+    /// of the curve
     pub fn parse_slice(pk: &[u8], format: Option<PublicKeyFormat>) -> Result<Self, Error> {
         let bytes = match (pk.len(), format) {
             (65, None) | (65, Some(PublicKeyFormat::Full)) => pk,
@@ -99,6 +113,7 @@ impl PublicKey {
             .map_err(|_| Error::InvalidPublicKey)
     }
 
+    /// The 65-byte uncompressed encoding (SEC1): `0x04`, then x and y
     pub fn serialize(&self) -> [u8; 65] {
         let encoded = self.0.to_sec1_point(false);
         let mut bytes = [0u8; 65];
@@ -106,6 +121,7 @@ impl PublicKey {
         bytes
     }
 
+    /// The 33-byte compressed encoding (SEC1): `0x02` for an even y or `0x03` for an odd one, then x
     pub fn serialize_compressed(&self) -> [u8; 33] {
         let encoded = self.0.to_sec1_point(true);
         let mut bytes = [0u8; 33];
@@ -113,6 +129,12 @@ impl PublicKey {
         bytes
     }
 
+    /// Multiply the point by `tweak`'s scalar
+    ///
+    /// # Errors
+    ///
+    /// None: secp256k1's order is prime, so a point other than the point at infinity, times a nonzero scalar, is never
+    /// the point at infinity. The `Result` is the one 0.2 returned
     pub fn tweak_mul_assign(&mut self, tweak: &SecretKey) -> Result<(), Error> {
         let point = self.0.to_projective() * tweak.0.to_nonzero_scalar().as_ref();
         // only the identity fails, which a valid key and a nonzero scalar can't reach on a prime-order curve
@@ -138,6 +160,11 @@ pub fn generate_keypair() -> (SecretKey, PublicKey) {
 /// `compressed` picks the encoding of both points: pass
 /// [`Config::is_hkdf_key_compressed`](crate::Config::is_hkdf_key_compressed) to derive the key of a payload made with
 /// that config. [`decapsulate`] derives the same key on the receiver's side
+///
+/// # Errors
+///
+/// None: the key types hold only a point other than the point at infinity and a nonzero scalar. The `Result` keeps
+/// the signature the same in each curve module
 pub fn encapsulate(sk: &SecretKey, peer_pk: &PublicKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
     encapsulate_with_sender(sk, &PublicKey::from_secret_key(sk), peer_pk, compressed)
 }
@@ -160,6 +187,11 @@ pub(crate) fn encapsulate_with_sender(
 /// `compressed` picks the encoding of both points: pass
 /// [`Config::is_hkdf_key_compressed`](crate::Config::is_hkdf_key_compressed) to derive the key of a payload made with
 /// that config
+///
+/// # Errors
+///
+/// None: the key types hold only a point other than the point at infinity and a nonzero scalar. The `Result` keeps
+/// the signature the same in each curve module
 pub fn decapsulate(sender_pk: &PublicKey, sk: &SecretKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
     let mut shared_point = *sender_pk;
     shared_point.tweak_mul_assign(sk)?;
