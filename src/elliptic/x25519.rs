@@ -15,10 +15,12 @@ use crate::symmetric::hkdf_derive;
 pub struct SecretKey(StaticSecret);
 
 impl SecretKey {
+    /// The 32 bytes as given, before X25519 clamps them
     pub fn as_bytes(&self) -> &[u8; 32] {
         self.0.as_bytes()
     }
 
+    /// A copy of the 32 bytes as given. The copy isn't cleared on drop: wrap it in [`Zeroizing`] for that
     pub fn to_bytes(&self) -> [u8; 32] {
         self.0.to_bytes()
     }
@@ -63,14 +65,19 @@ impl Zeroize for SecretKey {
 impl ZeroizeOnDrop for SecretKey {}
 
 /// An X25519 public key: the 32-byte u-coordinate (RFC 7748, section 5)
+///
+/// `From<[u8; 32]>` takes any 32 bytes, as X25519 does. [`encapsulate`] and [`decapsulate`] refuse a low-order key,
+/// which makes the shared point all zeros
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PublicKey([u8; PUBLIC_KEY_SIZE]);
 
 impl PublicKey {
+    /// The 32 bytes of the u-coordinate
     pub fn as_bytes(&self) -> &[u8; PUBLIC_KEY_SIZE] {
         &self.0
     }
 
+    /// A copy of the 32 bytes of the u-coordinate
     pub fn to_bytes(&self) -> [u8; PUBLIC_KEY_SIZE] {
         self.0
     }
@@ -110,6 +117,10 @@ pub fn generate_keypair() -> (SecretKey, PublicKey) {
 ///
 /// `compressed` is ignored, since X25519 keys have one encoding. It keeps the signature the same in each curve
 /// module. [`decapsulate`] derives the same key on the receiver's side
+///
+/// # Errors
+///
+/// [`Error::InvalidPublicKey`] if `peer_pk` is a low-order key, which makes the shared point all zeros
 pub fn encapsulate(sk: &SecretKey, peer_pk: &PublicKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
     encapsulate_with_sender(sk, &PublicKey::from(sk), peer_pk, compressed)
 }
@@ -129,6 +140,10 @@ pub(crate) fn encapsulate_with_sender(
 /// gives the sender. The key clears its bytes on drop
 ///
 /// `compressed` is ignored, since X25519 keys have one encoding. It keeps the signature the same in each curve module
+///
+/// # Errors
+///
+/// [`Error::InvalidPublicKey`] if `sender_pk` is a low-order key, which makes the shared point all zeros
 pub fn decapsulate(sender_pk: &PublicKey, sk: &SecretKey, compressed: bool) -> Result<Zeroizing<SharedSecret>, Error> {
     let _ = compressed;
     let shared_point = diffie_hellman(sk, sender_pk)?;

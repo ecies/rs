@@ -29,8 +29,10 @@
 #[non_exhaustive]
 #[allow(clippy::enum_variant_names)]
 pub enum Error {
-    /// The public key, or the ephemeral key in a payload, has the wrong length, is not on the curve, or is unsafe
-    /// to use, such as a small-order curve25519 point
+    /// The public key, or the ephemeral key in a payload, has the wrong length, isn't a point of the curve, or is one
+    /// the curve refuses, as [`EllipticCurve`](crate::EllipticCurve) lists. A payload decrypted with a `Config` other
+    /// than the one that made it can fail with this instead of [`InvalidMessage`](Self::InvalidMessage), when its
+    /// first bytes don't read as a key under that `Config`
     InvalidPublicKey,
     /// The secret key has the wrong length or is out of range
     InvalidSecretKey,

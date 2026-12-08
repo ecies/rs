@@ -2,17 +2,11 @@
 //! can't show a link failure: their dev-dependencies turn on `std` features, which hid one from at least 0.2.9 to
 //! 0.2.16. `scripts/check-link.sh` runs it with and without ecies's `std` feature.
 
-use ecies::{Config, EllipticCurve, NonceLength, SymmetricAlgorithm, decrypt_with_config, encrypt_with_config};
+use ecies::{Config, EllipticCurve, decrypt_with_config, encrypt_with_config};
 
-/// Every field, since `Config::DEFAULT` needs the `secp256k1` feature
+/// With `Config::new`, which every build has, where `Config::DEFAULT` needs the `secp256k1` feature
 fn round_trip(elliptic_curve: EllipticCurve, sk: &[u8], pk: &[u8]) {
-    let config = Config {
-        elliptic_curve,
-        is_ephemeral_key_compressed: false,
-        is_hkdf_key_compressed: false,
-        symmetric_algorithm: SymmetricAlgorithm::Aes256Gcm,
-        symmetric_nonce_length: NonceLength::Sixteen,
-    };
+    let config = Config::new(elliptic_curve);
     let encrypted = encrypt_with_config(pk, b"hello world", &[], &config).unwrap();
     assert_eq!(
         decrypt_with_config(sk, &encrypted, &[], &config).unwrap(),
