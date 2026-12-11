@@ -39,7 +39,7 @@ assert_eq!(
 );
 ```
 
-`encrypt` and `decrypt` use [`Config::DEFAULT`](#config) (secp256k1, AES-256-GCM with a 16-byte nonce, and no AAD). For any other settings or AAD, use `encrypt_with_config` and `decrypt_with_config`.
+`encrypt` and `decrypt` use [`Config::DEFAULT`](#config) (secp256k1 and AES-256-GCM with a 16-byte nonce) and no AAD. For any other settings or AAD, use `encrypt_with_config` and `decrypt_with_config`.
 
 ## Config
 
@@ -100,7 +100,7 @@ With empty AAD (`b""`) and `Config::DEFAULT`, `encrypt_with_config` and `decrypt
 Key handling details:
 
 - **Zeroizing:** Every curve's secret key clears its bytes on drop. `encapsulate` and `decapsulate` return `Zeroizing<[u8; 32]>`, which also clears its bytes on drop.
-- **Key encodings:** Each curve reads keys in its own format (see the `EllipticCurve` docs). X25519 accepts any 32 bytes except low-order points, so passing an Ed25519 key or a secret key by mistake produces a payload that nobody can decrypt.
+- **Key encodings:** Each curve reads keys in its own format (see the `EllipticCurve` docs). X25519 accepts any 32 bytes as a public key except low-order points, so passing an Ed25519 key or a secret key by mistake produces a payload that nobody can decrypt.
 - **secp256k1 compression:** Setting `is_ephemeral_key_compressed: true` writes a 33-byte ephemeral public key prefix instead of 65 bytes. Setting `is_hkdf_key_compressed: true` derives the symmetric key from compressed points (`ephemeral public key` and `shared public key`) instead of uncompressed ones. `encapsulate` and `decapsulate` take this flag as their `compressed` argument. X25519 and Ed25519 ignore both flags and that argument.
 
 ### Symmetric ciphers
@@ -114,14 +114,14 @@ Features only compile code in. They never change defaults or wire formats, so fe
 
 | Feature | What it enables | Default |
 | --- | --- | --- |
-| `secp256k1` | `ecies::secp256k1`, `EllipticCurve::Secp256k1`, top-level `PublicKey` and `SecretKey`, the `ecies::utils` functions, `Config::DEFAULT`, `Default for Config`, `encrypt`, and `decrypt` | Yes |
+| `secp256k1` | `ecies::secp256k1`, `EllipticCurve::Secp256k1`, top-level `PublicKey` and `SecretKey`, the `ecies::utils` functions, `Config::DEFAULT`, `Default` for `Config` and `EllipticCurve`, `encrypt`, and `decrypt` | Yes |
 | `curve25519` | `ecies::x25519`, `ecies::ed25519`, `EllipticCurve::X25519`, and `EllipticCurve::Ed25519` | No |
 | `aes-openssl` | OpenSSL backend for AES-256-GCM (replaces pure Rust) | No |
 | `std` | k256's `std` feature and precomputed basepoint tables | No |
 | `aes-rust`, `zeroize` | No-op (removed in 0.4) | No |
 | `x25519`, `ed25519`, `xchacha20`, `aes-short-nonce`, `aes-12bytes-nonce` | Compile error naming the `Config` replacement (removed in 0.4) | No |
 
-With `default-features = false`, enable at least one of `secp256k1` or `curve25519`; enabling neither fails the build. Use explicit feature lists instead of `--all-features`, because `--all-features` turns on the removed 0.2 features that fail the build.
+With `default-features = false`, enable at least one of `secp256k1` or `curve25519`; enabling neither fails the build. Use explicit feature lists instead of `--all-features`, because `--all-features` turns on the 0.2 format-selecting features that fail the build.
 
 ## Upgrading from 0.2
 
@@ -162,7 +162,7 @@ The compiler reports all remaining API changes:
 
 | 0.2 | 0.3 |
 | --- | --- |
-| `ecies::{PublicKey, SecretKey}` and `ecies::utils` with `x25519` or `ed25519` | `ecies::x25519` or `ecies::ed25519` (top-level items are always secp256k1) |
+| `ecies::{PublicKey, SecretKey}` and the `ecies::utils` functions with `x25519` or `ed25519` | `ecies::x25519` or `ecies::ed25519` (those re-exports are always secp256k1's) |
 | Ed25519 keys as `[u8; 32]` | `ecies::ed25519::{SecretKey, PublicKey}`: `From<[u8; 32]>`, `as_bytes()`, `to_bytes()`, `AsRef<[u8]>`, `sk.public_key()`. `SecretKey`'s `Debug` hides bytes |
 | X25519 keys as x25519-dalek's `StaticSecret` and `PublicKey` | `ecies::x25519::{SecretKey, PublicKey}`: `From<[u8; 32]>`, `as_bytes()`, `to_bytes()`, `AsRef<[u8]>`, `PublicKey::from(&sk)` (see note below) |
 | `encapsulate` and `decapsulate` returning `[u8; 32]` | `Zeroizing<[u8; 32]>` (clears on drop): use `*key` for `[u8; 32]` or `key.as_slice()` for `&[u8]` |
@@ -174,7 +174,7 @@ The compiler reports all remaining API changes:
 | Global config (`ECIES_CONFIG`, `update_config`, `reset_config`, getters) | Pass a `Config` on each call |
 | Per-curve error enums | Unified `ecies::Error` (`#[non_exhaustive]`) |
 
-**X25519 wrapper differences:** `ecies::x25519` removes `x25519-dalek`'s `diffie_hellman`, `new`, `random_from_rng`, and `PublicKey`'s `Zeroize` implementation. Use `x25519::encapsulate` to derive the ECIES symmetric key, and `x25519::generate_keypair()` or `From<[u8; 32]>` to create keys. `x25519::SecretKey` keeps `Zeroize` and clears its bytes on drop.
+**X25519 wrapper differences:** `ecies::x25519` removes `x25519-dalek`'s `diffie_hellman`, `new`, `random_from_rng`, and `PublicKey`'s `Zeroize` implementation. `x25519::encapsulate` derives the ECIES symmetric key, not the raw shared secret. Use `x25519::generate_keypair()` or `From<[u8; 32]>` to create keys. `x25519::SecretKey` keeps `Zeroize` and clears its bytes on drop.
 
 **Avoid `use ecies::*`:** Wildcard imports bring in the `secp256k1` module (and `x25519` and `ed25519` with `curve25519`). If your crate also depends on an external crate with one of those names, `use secp256k1::...` fails as ambiguous (`E0659`), and paths like `secp256k1::PublicKey` silently resolve to ecies's module. Import ecies items by name instead.
 
