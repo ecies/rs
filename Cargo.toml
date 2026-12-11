@@ -3,7 +3,7 @@ name = "ecies"
 version = "0.3.0"
 # docs
 authors = ["Weiliang Li <to.be.impressive@gmail.com>"]
-description = "Elliptic Curve Integrated Encryption Scheme for secp256k1"
+description = "Elliptic Curve Integrated Encryption Scheme for secp256k1 and curve25519"
 edition = "2024"
 rust-version = "1.87"
 keywords = [ # at most five

@@ -56,11 +56,16 @@ jobs:
 
       - name: Format
         run: cargo fmt --check
+      # warnings fail these two steps on stable only: beta and nightly get new lints before stable
       - name: Check and run lint
         run: sh ./scripts/check-all.sh
+        env:
+          ALLOW_WARNINGS: ${{ matrix.toolchain != 'stable' && '1' || '' }}
       # the features docs.rs builds with, from Cargo.toml's [package.metadata.docs.rs]
       - name: Check doc
         run: cargo doc --no-deps --features curve25519,aes-openssl
+        env:
+          RUSTDOCFLAGS: ${{ matrix.toolchain == 'stable' && '-D warnings' || '' }}
       # The default curve's re-exports are listed as re-exports, so each secp256k1 item has one page, which every link
       # leads to (#188, #190). rustdoc warns about nothing when one is inlined again, but its page comes back
       - name: Check the re-exports have no pages

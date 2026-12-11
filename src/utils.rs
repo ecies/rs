@@ -17,7 +17,7 @@ pub use crate::secp256k1::encapsulate;
 pub use crate::secp256k1::generate_keypair;
 
 #[cfg(test)]
-pub mod tests {
+pub(crate) mod tests {
     use alloc::vec::Vec;
 
     use hex::decode;
