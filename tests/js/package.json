@@ -5,6 +5,6 @@
   "type": "module",
   "packageManager": "pnpm@10.34.7",
   "dependencies": {
-    "eciesjs": "0.5.0"
+    "eciesjs": "0.5.2"
   }
 }
