@@ -1,5 +1,6 @@
-//! Prints a payload per config for `node tests/js/payloads.mjs decrypt`, in the format of `tests/js_payloads.txt`:
-//! "hello world" encrypted to a fresh key, after the config's names and the key's secret.
+//! Prints two payloads per config for `node tests/js/payloads.mjs decrypt`, in the format of `tests/js_payloads.txt`:
+//! "hello world" encrypted to a fresh key without AAD and with the AAD "entry-name", after the config's names, the AAD
+//! if any, and the key's secret.
 
 use ecies::{EllipticCurve, encrypt_with_config};
 
@@ -26,9 +27,9 @@ fn keypair(curve: EllipticCurve) -> (Vec<u8>, Vec<u8>) {
 }
 
 fn main() {
-    for (config, names) in configs::configs() {
+    for (config, names, aad) in configs::payloads() {
         let (sk, pk) = keypair(config.elliptic_curve);
-        let payload = encrypt_with_config(&pk, b"hello world", &[], &config).unwrap();
+        let payload = encrypt_with_config(&pk, b"hello world", aad, &config).unwrap();
         println!("{names} {} {}", hex::encode(sk), hex::encode(payload));
     }
 }

@@ -1,5 +1,6 @@
-//! The configs that `payloads.mjs` runs, with their names in a payload line: the curve, the two compression flags, the
-//! cipher and the nonce length, as eciesjs spells them. Shared by `tests/js_payloads.rs` and `examples/rust_payloads.rs`
+//! The payloads that `payloads.mjs` makes and checks, with their names in a payload line: the curve, the two
+//! compression flags, the cipher and the nonce length, as eciesjs spells them, then the AAD if any. Shared by
+//! `tests/js_payloads.rs` and `examples/rust_payloads.rs`
 
 use ecies::{Config, EllipticCurve, NonceLength, SymmetricAlgorithm};
 
@@ -25,9 +26,13 @@ const SYMMETRIC: [(SymmetricAlgorithm, NonceLength, &str); 3] = [
     (SymmetricAlgorithm::XChaCha20, NonceLength::Sixteen, "xchacha20 16"),
 ];
 
-/// Each config of the enabled curves, with its names
-pub fn configs() -> Vec<(Config, String)> {
-    let mut configs = Vec::new();
+/// The AAD of each config's second payload
+const AAD: &str = "entry-name";
+
+/// Two payloads for each config of the enabled curves, the first without AAD and the second with [`AAD`]: the config,
+/// the names that begin the payload's line, and the AAD
+pub fn payloads() -> Vec<(Config, String, &'static [u8])> {
+    let mut payloads: Vec<(Config, String, &[u8])> = Vec::new();
     for &(elliptic_curve, curve_name, flags) in CURVES {
         for &(is_ephemeral_key_compressed, is_hkdf_key_compressed) in flags {
             for (symmetric_algorithm, symmetric_nonce_length, symmetric_names) in SYMMETRIC {
@@ -40,9 +45,11 @@ pub fn configs() -> Vec<(Config, String)> {
                 };
                 let names =
                     format!("{curve_name} {is_ephemeral_key_compressed} {is_hkdf_key_compressed} {symmetric_names}");
-                configs.push((config, names));
+                let names_with_aad = format!("{names} {AAD}");
+                payloads.push((config, names, b""));
+                payloads.push((config, names_with_aad, AAD.as_bytes()));
             }
         }
     }
-    configs
+    payloads
 }

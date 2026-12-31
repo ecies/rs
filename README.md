@@ -209,7 +209,7 @@ XChaCha20-Poly1305 is fast and constant-time without dedicated hardware accelera
 
 ### Cross-language compatibility
 
-CI checks payloads in both directions against [eciesjs](https://github.com/ecies/js) 0.5 on every curve and cipher, and against ecies 0.2.16 on ten feature setups that cover every curve, cipher, and nonce length.
+CI checks payloads in both directions against [eciesjs](https://github.com/ecies/js) 0.5.2 on every curve and cipher, with and without AAD, and against ecies 0.2.16 on ten feature setups that cover every curve, cipher, and nonce length.
 
 ### Security audit
 
